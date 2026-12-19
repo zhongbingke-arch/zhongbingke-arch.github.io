@@ -188,6 +188,9 @@ html, body {
     padding: 7px 14px; border-radius: 999px; cursor: pointer;
 }
 .cat-chip.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+.src-tag { display: inline-block; margin-left: 8px; padding: 1px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--accent); background: var(--accent-soft); vertical-align: 1px; }
+.card-src { margin-top: 14px; display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--accent); background: var(--accent-soft); }
+.phrase-typebar { padding-top: 0; }
 .book-cat {
     display: inline-flex; align-items: center; align-self: flex-start;
     margin-top: 6px; padding: 3px 10px; border-radius: 999px;
@@ -901,8 +904,9 @@ svg.ic { display: block; }
                     <div class="big-word" id="cardFront">点击开始</div>
                     <div class="big-hint">先回想含义，再在下方选择</div>
                     <div class="big-answer">
-                        <div class="meaning-label">释 义</div>
+                        <div class="meaning-label" id="cardMeaningLabel">释 义</div>
                         <div class="meaning" id="cardBack"></div>
+                        <div class="card-src" id="cardSource" style="display:none"></div>
                     </div>
                 </div>
             </div>
@@ -936,6 +940,7 @@ svg.ic { display: block; }
                     <div class="count" id="reviewCount">0 个</div>
                 </div>
             </div>
+            <div class="catbar" id="favTypeBar"></div>
             <div class="word-list" id="reviewList"></div>
             <div class="empty" id="reviewEmpty" style="display:none">
                 <div class="emoji">⭐</div>
@@ -1014,10 +1019,12 @@ svg.ic { display: block; }
 <div class="sheet-mask" id="sheetMask" onclick="if(event.target===this) closeSheet('sheetMask')">
     <div class="sheet">
         <div class="s-title" id="importTitle">导入词组</div>
-        <textarea id="inputArea" placeholder="每行一组，格式：英文词组 + 中文释义
+        <textarea id="inputArea" placeholder="每行一条：英文在前，中文在后（可在释义后加 #来源）
 示例：
-a bid to do sth. 努力做某事
-above all 首先，尤其是"></textarea>
+abandon 放弃 #2024真题阅读
+hold on 坚持住
+so...that 如此…以至于
+It never occurred to me that he would lie. 我从没想到他会撒谎。"></textarea>
         <div class="s-btns">
             <button class="btn" onclick="importWords()">开始学习</button>
             <button class="btn ghost" onclick="document.getElementById('fileInput').click()">导入备份</button>
@@ -1073,6 +1080,7 @@ above all 首先，尤其是"></textarea>
             <button class="btn ghost" id="phraseMultiBtn" onclick="togglePhraseMulti()">多选</button>
             <span class="phrase-count" id="phraseCount">0 个</span>
         </div>
+        <div class="catbar phrase-typebar" id="phraseTypeBar"></div>
         <div class="phrase-multibar" id="phraseMultiBar" style="display:none">
             <span class="mc" id="phraseMultiCount">已选 0 个</span>
             <button class="btn-primary" style="padding:8px 18px;font-size:13px;border-radius:12px" onclick="deleteSelectedPhrases()">删除选中</button>
@@ -1089,6 +1097,14 @@ above all 首先，尤其是"></textarea>
         <input class="field" id="phraseEngInput" placeholder="例如：above all">
         <div class="s-label">中文释义</div>
         <input class="field" id="phraseChnInput" placeholder="例如：首先，尤其是">
+        <div class="s-label">类型</div>
+        <select class="field" id="phraseTypeSelect">
+            <option value="auto">自动识别</option>
+            <option value="word">单词</option>
+            <option value="phrase">词组</option>
+            <option value="pattern">句式</option>
+            <option value="sentence">句子</option>
+        </select>
         <div class="s-btns">
             <button class="btn" onclick="savePhrase()">保存</button>
             <button class="btn danger" id="phraseEditDeleteBtn" style="display:none" onclick="deletePhrase()">删除</button>
@@ -1323,6 +1339,55 @@ let timer = null;
 let seconds = 0;
 let settings = { autoSpeak: true, shuffle: false, voice: '', learnCount: 10, reviewCount: 10, randomBookCount: 10, randomAllCount: 10 };
 const MODE_LABELS = { new: '学习新词', review: '复习旧词', randomBook: '随机复习', randomAll: '全库随机' };
+const TYPE_ORDER = [['', '全部'], ['word', '单词'], ['phrase', '词组'], ['pattern', '句式'], ['sentence', '句子']];
+let phraseTypeFilter = '';   // 词组管理弹窗的类型筛选
+let favTypeFilter = '';      // 收藏本的类型筛选
+
+// 自动识别词条类型：单词 / 词组 / 句式 / 句子（识别错可在编辑弹窗手动改）
+function detectType(eng) {
+    const s = String(eng || '').trim();
+    if (!s) return 'phrase';
+    if (/\.\.\./.test(s)) return 'pattern';                        // so...that / not only...but also
+    if (/\s/.test(s)) {
+        const words = s.split(/\s+/);
+        const cap = /^[A-Z]/.test(s);
+        const ends = /[.!?]["'」』]?$/.test(s);
+        if ((cap && ends) || (cap && words.length >= 5)) return 'sentence';
+        return 'phrase';
+    }
+    return 'word';
+}
+// 从中文释义里拆出「#来源」：abandon 放弃 #2024真题 → chn=放弃, source=2024真题
+function splitSource(chn) {
+    const s = String(chn == null ? '' : chn).trim();
+    const i = s.indexOf('#');
+    if (i >= 0) return { chn: s.slice(0, i).trim(), source: s.slice(i + 1).trim() };
+    return { chn: s, source: '' };
+}
+// 根据类型决定卡片正面显示：句式/句子显示整段原文，单词/词组拆出词性
+function phraseDisplay(p) {
+    const type = p.type || detectType(p.eng);
+    if (type === 'sentence' || type === 'pattern') return { front: p.eng, pos: '' };
+    const { word, pos } = splitPos(p.eng);
+    return { front: word, pos: pos };
+}
+// 来源小标签（有来源才显示）
+function srcTag(source) { return source ? `<span class="src-tag">#${escapeHtml(source)}</span>` : ''; }
+function setTypeSelect(type) {
+    const sel = document.getElementById('phraseTypeSelect');
+    if (!sel) return;
+    sel.value = ['word', 'phrase', 'pattern', 'sentence'].includes(type) ? type : 'auto';
+}
+function resolveType(eng) {
+    const sel = document.getElementById('phraseTypeSelect');
+    const v = sel ? sel.value : 'auto';
+    return (v === 'auto' || !v) ? detectType(eng) : v;
+}
+function typeChipsHTML(active, setter) {
+    return TYPE_ORDER.map(([v, label]) => `<button class="cat-chip${active === v ? ' active' : ''}" onclick="${setter}('${v}')">${label}</button>`).join('');
+}
+function setPhraseTypeFilter(v) { phraseTypeFilter = v || ''; renderPhraseList(); }
+function setFavTypeFilter(v) { favTypeFilter = v || ''; renderFavList(); }
 
 // —— 数据 ——
 function genId() { return 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
@@ -1366,6 +1431,8 @@ function migratePhrases() {
         if (p.level === undefined || p.level === null) p.level = (p.status !== 0) ? 1 : 0;
         if (!p.nextReview && p.status !== 0) p.nextReview = today;
         if (p.fav === undefined) p.fav = false;
+        if (p.type === undefined || p.type === null) p.type = detectType(p.eng);
+        if (p.source === undefined) p.source = '';
         if (p.streak === undefined) p.streak = 0;
         if (p.ease === undefined || p.ease === null) p.ease = 2.5;
         if (p.interval === undefined || p.interval === null) p.interval = ((p.level || 0) >= 1) ? (INTERVALS[Math.min(p.level, 6) - 1] || 1) : 1;
@@ -1722,6 +1789,7 @@ function openPhraseList(id) {
     phraseMultiSelect = false;
     phraseSelected.clear();
     editingPhraseKey = null;
+    phraseTypeFilter = '';
     document.getElementById('phraseMultiBtn').textContent = '多选';
     document.getElementById('phraseMultiBar').style.display = 'none';
     renderPhraseList();
@@ -1731,21 +1799,29 @@ function renderPhraseList() {
     const b = books.find(x => x.id === phraseBookId);
     if (!b) return;
     document.getElementById('phraseBookName').textContent = b.name;
-    document.getElementById('phraseCount').textContent = b.phrases.length + ' 个';
+    const bar = document.getElementById('phraseTypeBar');
+    if (bar) bar.innerHTML = typeChipsHTML(phraseTypeFilter, 'setPhraseTypeFilter');
+    const all = b.phrases;
+    const filtered = phraseTypeFilter ? all.filter(p => (p.type || detectType(p.eng)) === phraseTypeFilter) : all;
+    document.getElementById('phraseCount').textContent = filtered.length + ' 个';
     const list = document.getElementById('phraseList');
-    if (!b.phrases.length) {
+    if (!all.length) {
         list.innerHTML = `<div class="phrase-empty">这本书还没有词组<br>点「＋ 添加」单个录入，或回到书库点「＋ 导入」批量粘贴</div>`;
         return;
     }
-    list.innerHTML = b.phrases.map(p => {
+    if (!filtered.length) {
+        list.innerHTML = `<div class="phrase-empty">这个类型下没有词组</div>`;
+        return;
+    }
+    list.innerHTML = filtered.map(p => {
         const sel = phraseSelected.has(p.eng);
         const click = phraseMultiSelect ? `togglePhraseSelect('${escapeAttr(p.eng)}')` : `openPhraseEdit('${escapeAttr(p.eng)}')`;
-        const { word, pos } = splitPos(p.eng);
+        const { front, pos } = phraseDisplay(p);
         return `<div class="phrase-item" onclick="${click}">
             ${phraseMultiSelect ? `<span class="fav-check" style="background:${sel ? 'var(--accent)' : 'transparent'};color:#fff">${sel ? '✓' : ''}</span>` : ''}
             <div style="flex:1;min-width:0">
-                <div class="p-eng">${escapeHtml(word)}</div>
-                <div class="p-chn">${escapeHtml((pos ? pos + ' ' : '') + p.chn)}</div>
+                <div class="p-eng">${escapeHtml(front)}</div>
+                <div class="p-chn">${escapeHtml((pos ? pos + ' ' : '') + p.chn)}${srcTag(p.source)}</div>
             </div>
         </div>`;
     }).join('');
@@ -1791,22 +1867,25 @@ function openPhraseEdit(eng) {
     editingPhraseKey = eng || null;
     document.getElementById('phraseEditTitle').textContent = p ? '编辑词组' : '添加词组';
     document.getElementById('phraseEngInput').value = p ? p.eng : '';
-    document.getElementById('phraseChnInput').value = p ? p.chn : '';
+    document.getElementById('phraseChnInput').value = p ? (p.chn + (p.source ? ' #' + p.source : '')) : '';
+    setTypeSelect(p ? p.type : null);
     document.getElementById('phraseEditDeleteBtn').style.display = p ? 'flex' : 'none';
     openSheet('phraseEditMask');
 }
 function savePhrase() {
-    // 背诵中直接改当前词（不改学习进度，只改英文/释义）
+    const eng = document.getElementById('phraseEngInput').value.trim();
+    const rawChn = document.getElementById('phraseChnInput').value.trim();
+    if (!eng || !rawChn) { toast('英文和中文都要填'); return; }
+    const { chn, source } = splitSource(rawChn);
+    if (!chn) { toast('中文释义不能为空'); return; }
+    const type = resolveType(eng);
+    // 背诵中直接改当前词（不改学习进度，只改英文/释义/来源/类型）
     if (studyEditActive) {
         const item = currentList[currentIndex];
         if (!item) return;
-        const eng = document.getElementById('phraseEngInput').value.trim();
-        const chn = document.getElementById('phraseChnInput').value.trim();
-        if (!eng || !chn) { toast('英文和中文都要填'); return; }
         const b = currentBook();
         if (b && eng !== item.eng && b.phrases.some(x => x !== item && x.eng === eng)) { toast('这个词组已存在'); return; }
-        item.eng = eng;
-        item.chn = chn;
+        item.eng = eng; item.chn = chn; item.source = source; item.type = type;
         saveBooks();
         studyEditActive = false;
         closeSheet('phraseEditMask');
@@ -1816,16 +1895,13 @@ function savePhrase() {
     }
     const b = books.find(x => x.id === phraseBookId);
     if (!b) return;
-    const eng = document.getElementById('phraseEngInput').value.trim();
-    const chn = document.getElementById('phraseChnInput').value.trim();
-    if (!eng || !chn) { toast('英文和中文都要填'); return; }
     if (editingPhraseKey) {
         if (eng !== editingPhraseKey && b.phrases.some(x => x.eng === eng)) { toast('这个词组已存在'); return; }
         const p = b.phrases.find(x => x.eng === editingPhraseKey);
-        if (p) { p.eng = eng; p.chn = chn; }
+        if (p) { p.eng = eng; p.chn = chn; p.source = source; p.type = type; }
     } else {
         if (b.phrases.some(x => x.eng === eng)) { toast('这个词组已存在'); return; }
-        b.phrases.push({ eng: eng, chn: chn, status: 0, level: 0, nextReview: '', fav: false });
+        b.phrases.push({ eng: eng, chn: chn, source: source, type: type, status: 0, level: 0, nextReview: '', fav: false });
     }
     saveBooks();
     closeSheet('phraseEditMask');
@@ -1853,7 +1929,8 @@ function openStudyEdit() {
     studyEditActive = true;
     document.getElementById('phraseEditTitle').textContent = '修改词组';
     document.getElementById('phraseEngInput').value = item.eng;
-    document.getElementById('phraseChnInput').value = item.chn;
+    document.getElementById('phraseChnInput').value = item.chn + (item.source ? ' #' + item.source : '');
+    setTypeSelect(item.type);
     document.getElementById('phraseEditDeleteBtn').style.display = 'none';   // 背诵中不提供删除，避免误删打断会话
     openSheet('phraseEditMask');
 }
@@ -2118,12 +2195,17 @@ function splitPos(text) {
 function refreshCardText() {
     const item = currentList[currentIndex];
     if (!item) return '';
-    const { word, pos } = splitPos(item.eng);
-    const front = document.getElementById("cardFront");
-    front.textContent = word;
-    front.classList.toggle('small', word.length > 24);
+    const type = item.type || detectType(item.eng);
+    const { front, pos } = phraseDisplay(item);
+    const el = document.getElementById("cardFront");
+    el.textContent = front;
+    el.classList.toggle('small', front.length > 24);
     document.getElementById("cardBack").textContent = (pos ? pos + ' ' : '') + item.chn;
-    return word;
+    const label = document.getElementById('cardMeaningLabel');
+    if (label) label.textContent = (type === 'sentence') ? '翻 译' : '释 义';
+    const src = document.getElementById('cardSource');
+    if (src) { src.textContent = item.source ? '来源 ' + item.source : ''; src.style.display = item.source ? 'inline-block' : 'none'; }
+    return front;
 }
 function renderCard() {
     if (currentList.length === 0) return;
@@ -2529,8 +2611,11 @@ let favTouchX = null;
 function renderFavList() {
     const list = document.getElementById("reviewList");
     const empty = document.getElementById("reviewEmpty");
-    const groups = books.filter(b => b.phrases.some(p => p.fav));
-    const total = books.flatMap(b => b.phrases.filter(p => p.fav)).length;
+    const bar = document.getElementById('favTypeBar');
+    if (bar) bar.innerHTML = typeChipsHTML(favTypeFilter, 'setFavTypeFilter');
+    const match = (p) => p.fav && (!favTypeFilter || (p.type || detectType(p.eng)) === favTypeFilter);
+    const groups = books.filter(b => b.phrases.some(match));
+    const total = books.flatMap(b => b.phrases.filter(match)).length;
     document.getElementById("reviewCount").textContent = total + " 个";
     document.getElementById("reviewBookName").textContent = '收藏';
     document.getElementById('favClearBtn').style.display = (total > 0) ? 'inline' : 'none';
@@ -2541,22 +2626,22 @@ function renderFavList() {
     }
     empty.style.display = 'none';
     const itemHtml = (p) => {
-        const { word, pos } = splitPos(p.eng);
+        const { front, pos } = phraseDisplay(p);
         const click = favMultiSelect ? `toggleFavSelect('${escapeAttr(p.eng)}')` : 'toggleFavMeaning(this)';
         return `<div class="fav-item${favSelected.has(p.eng) ? ' selected' : ''}" data-eng="${escapeAttr(p.eng)}" ontouchstart="favStart(event, this)" ontouchend="favEnd(event, this)">
             <div class="fav-slide">
                 ${favMultiSelect ? `<span class="fav-check">${favSelected.has(p.eng) ? '✓' : ''}</span>` : ''}
                 <div class="fav-body" onclick="${click}">
-                    <div class="fav-eng">${escapeHtml(word)}</div>
-                    <div class="fav-chn">${escapeHtml((pos ? pos + ' ' : '') + p.chn)}</div>
+                    <div class="fav-eng">${escapeHtml(front)}</div>
+                    <div class="fav-chn">${escapeHtml((pos ? pos + ' ' : '') + p.chn)}${srcTag(p.source)}</div>
                 </div>
-                <button class="fav-speak" onclick="event.stopPropagation(); speak('${escapeAttr(word)}')"><svg class="ic" viewBox="0 0 48 48"><ellipse cx="24" cy="43.5" rx="17" ry="4.5" fill="#d94a4a" opacity="0.30"/><rect x="3" y="3" width="42" height="42" rx="13" fill="url(#ic-volume)"/><rect x="7" y="5" width="34" height="9" rx="4.5" fill="#fff" opacity="0.32"/><g transform="translate(12,12)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></g></svg></button>
+                <button class="fav-speak" onclick="event.stopPropagation(); speak('${escapeAttr(front)}')"><svg class="ic" viewBox="0 0 48 48"><ellipse cx="24" cy="43.5" rx="17" ry="4.5" fill="#d94a4a" opacity="0.30"/><rect x="3" y="3" width="42" height="42" rx="13" fill="url(#ic-volume)"/><rect x="7" y="5" width="34" height="9" rx="4.5" fill="#fff" opacity="0.32"/><g transform="translate(12,12)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></g></svg></button>
             </div>
             <button class="fav-del" onclick="removeFav('${escapeAttr(p.eng)}')">删除</button>
         </div>`;
     };
     list.innerHTML = groups.map(b => {
-        const favs = b.phrases.filter(p => p.fav);
+        const favs = b.phrases.filter(match);
         return `<div class="fav-group">
             <div class="fav-group-head">${escapeHtml(b.name)}<span class="fav-group-count">${favs.length}</span></div>
             ${favs.map(itemHtml).join('')}
@@ -2650,9 +2735,10 @@ function parseLine(line) {
     if (!cnMatch) return null;
     const splitPos = line.indexOf(cnMatch[0]);
     const english = line.slice(0, splitPos).trim();
-    const chinese = line.slice(splitPos).trim();
-    if (!english || !chinese) return null;
-    return { eng: english, chn: chinese, status: 0 };
+    if (!english) return null;
+    const { chn, source } = splitSource(line.slice(splitPos));
+    if (!chn) return null;
+    return { eng: english, chn: chn, source: source, type: detectType(english), status: 0 };
 }
 function importWords() {
     const b = books.find(x => x.id === importTargetId) || currentBook();
@@ -2725,7 +2811,7 @@ function speak(text) {
     if (btn) { btn.classList.add('speaking'); u.onend = u.onerror = () => btn.classList.remove('speaking'); }
     speechSynthesis.speak(u);
 }
-function speakCurrent() { const item = currentList[currentIndex]; if (item) speak(splitPos(item.eng).word); }
+function speakCurrent() { const item = currentList[currentIndex]; if (item) speak(phraseDisplay(item).front); }
 
 // ============ 学习时长 ============
 function todayKey(d) {
