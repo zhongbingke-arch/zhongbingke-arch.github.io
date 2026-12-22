@@ -746,11 +746,22 @@ svg.ic { display: block; }
     border: 1px solid rgba(255,255,255,0.6); box-shadow: var(--shadow);
 }
 .fav-multicount { font-size: 14px; font-weight: 700; color: var(--text-2); }
+/* 多选栏里的按钮（合并/删除/完成）：此前 .btn/.btn ghost 无全局样式，渲染成浏览器默认按钮 */
+.fav-multibar .btn, .fav-multibar .btn-primary {
+    border: none; border-radius: 12px; padding: 9px 16px;
+    font-size: 13px; font-weight: 700; cursor: pointer;
+    color: #fff; background: linear-gradient(135deg, #3d7bfd, #6aa0ff);
+    box-shadow: none; transition: transform 0.15s;
+}
+.fav-multibar .btn:active, .fav-multibar .btn-primary:active { transform: scale(0.96); }
+.fav-multibar .btn.ghost { background: #eef1f7; color: var(--text); }
 
 /* 词组管理 */
 .book-actions { display: flex; gap: 8px; margin-top: 10px; }
 .book-actions .book-import { flex: 1; margin-top: 0; }
 .phrase-sheet { display: flex; flex-direction: column; max-height: 90vh; overflow: hidden; }
+/* 防止头部/工具栏/类型筛选栏被 flex 压缩（列表 overflow 后 min-content 归零导致被压扁裁切） */
+.phrase-head, .phrase-toolbar, .phrase-typebar, .phrase-multibar { flex-shrink: 0; }
 .phrase-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .phrase-head .s-title { margin-bottom: 0; }
 .phrase-close { width: 32px; height: 32px; border-radius: 50%; border: none; background: #eef1f7; color: var(--text-2); font-size: 15px; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
@@ -1006,11 +1017,31 @@ svg.ic { display: block; }
         </div>
     </section>
 
+    <!-- ============ 历史记录页 ============ -->
+    <section class="page" id="pageHistory">
+        <div class="topbar">
+            <div class="brand"><div class="logo"><svg class="ic" viewBox="0 0 48 48"><ellipse cx="24" cy="43.5" rx="17" ry="4.5" fill="#6a3fd0" opacity="0.30"/><rect x="3" y="3" width="42" height="42" rx="13" fill="url(#ic-data)"/><rect x="7" y="5" width="34" height="9" rx="4.5" fill="#fff" opacity="0.32"/><g transform="translate(12,12)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></g></svg></div><div><div class="name">背诵记录</div></div></div>
+            <div class="topbar-right">
+                <button class="fav-multibtn" id="historyReviewBtn" onclick="startHistoryReview()">打乱复习</button>
+            </div>
+        </div>
+        <div class="scroll">
+            <div class="catbar" id="historyDayBar"></div>
+            <div id="historyList"></div>
+            <div class="empty" id="historyEmpty" style="display:none">
+                <div class="emoji">📅</div>
+                <div class="etitle">这天还没背过词</div>
+                <div class="edesc">新学完或复习过的词会按日期记在这里</div>
+            </div>
+        </div>
+    </section>
+
     <!-- ============ 底部导航 ============ -->
     <nav class="tabbar">
         <button class="tab active" data-tab="pageBooks" onclick="switchTab('pageBooks')"><span class="tab-icon"><svg class="ic" viewBox="0 0 48 48"><ellipse cx="24" cy="43.5" rx="17" ry="4.5" fill="#2b5cc9" opacity="0.30"/><rect x="3" y="3" width="42" height="42" rx="13" fill="url(#ic-book)"/><rect x="7" y="5" width="34" height="9" rx="4.5" fill="#fff" opacity="0.32"/><g transform="translate(12,12)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></g></svg></span>书库</button>
         <button class="tab" data-tab="pageStudy" onclick="switchTab('pageStudy')"><span class="tab-icon"><svg class="ic" viewBox="0 0 48 48"><ellipse cx="24" cy="43.5" rx="17" ry="4.5" fill="#179596" opacity="0.30"/><rect x="3" y="3" width="42" height="42" rx="13" fill="url(#ic-study)"/><rect x="7" y="5" width="34" height="9" rx="4.5" fill="#fff" opacity="0.32"/><g transform="translate(12,12)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></g></svg></span>学习</button>
         <button class="tab" data-tab="pageReview" onclick="switchTab('pageReview')"><span class="tab-icon"><svg class="ic" viewBox="0 0 48 48"><ellipse cx="24" cy="43.5" rx="17" ry="4.5" fill="#d98f20" opacity="0.30"/><rect x="3" y="3" width="42" height="42" rx="13" fill="url(#ic-star)"/><rect x="7" y="5" width="34" height="9" rx="4.5" fill="#fff" opacity="0.38"/><g transform="translate(12,12)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></g></svg></span>收藏</button>
+        <button class="tab" data-tab="pageHistory" onclick="switchTab('pageHistory')"><span class="tab-icon"><svg class="ic" viewBox="0 0 48 48"><ellipse cx="24" cy="43.5" rx="17" ry="4.5" fill="#6a3fd0" opacity="0.30"/><rect x="3" y="3" width="42" height="42" rx="13" fill="url(#ic-data)"/><rect x="7" y="5" width="34" height="9" rx="4.5" fill="#fff" opacity="0.32"/><g transform="translate(12,12)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></g></svg></span>记录</button>
         <button class="tab" data-tab="pageStats" onclick="switchTab('pageStats')"><span class="tab-icon"><svg class="ic" viewBox="0 0 48 48"><ellipse cx="24" cy="43.5" rx="17" ry="4.5" fill="#6a3fd0" opacity="0.30"/><rect x="3" y="3" width="42" height="42" rx="13" fill="url(#ic-data)"/><rect x="7" y="5" width="34" height="9" rx="4.5" fill="#fff" opacity="0.32"/><g transform="translate(12,12)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></g></svg></span>数据</button>
     </nav>
 </div>
@@ -1342,6 +1373,7 @@ const MODE_LABELS = { new: '学习新词', review: '复习旧词', randomBook: '
 const TYPE_ORDER = [['', '全部'], ['word', '单词'], ['phrase', '词组'], ['pattern', '句式'], ['sentence', '句子']];
 let phraseTypeFilter = '';   // 词组管理弹窗的类型筛选
 let favTypeFilter = '';      // 收藏本的类型筛选
+let historyDayOffset = 0;   // 历史记录页：0=今天，-1=昨天
 
 // 自动识别词条类型：单词 / 词组 / 句式 / 句子（识别错可在编辑弹窗手动改）
 function detectType(eng) {
@@ -1434,6 +1466,7 @@ function migratePhrases() {
         if (p.type === undefined || p.type === null) p.type = detectType(p.eng);
         if (p.source === undefined) p.source = '';
         if (p.streak === undefined) p.streak = 0;
+        if (p.lastStudiedAt === undefined) p.lastStudiedAt = null;
         if (p.ease === undefined || p.ease === null) p.ease = 2.5;
         if (p.interval === undefined || p.interval === null) p.interval = ((p.level || 0) >= 1) ? (INTERVALS[Math.min(p.level, 6) - 1] || 1) : 1;
     }));
@@ -1472,6 +1505,7 @@ function switchTab(id) {
     if (id === 'pageBooks') renderBooks();
     if (id === 'pageReview') renderFavList();
     if (id === 'pageStats') { renderShowcase(); updateTimeStats(); renderWeekBars(); renderMonthCalendar(); }
+    if (id === 'pageHistory') renderHistory();
 }
 
 function openSheet(id) { document.getElementById(id).classList.add('show'); }
@@ -2380,6 +2414,7 @@ function applyReviewAnswer(item, q) {
     lastAction = { item: item, prev: prev, kind: pass ? 'remove' : 'requeue', learned: learnedInSession, mc: modeCount(sessionMode), mcMode: sessionMode };
     if (pass) {
         scheduleReview(item, worst);
+        if (sessionMode !== 'history') item.lastStudiedAt = Date.now();   // 历史复习不改「最近背诵时间」
         bumpModeCount(sessionMode);                 // 复习过关一个词
         currentList.shift();                        // 过关 → 移出队列
     } else {
@@ -2402,6 +2437,7 @@ function applyNewAnswer(item, correct) {
             item.ease = 2.5;
             item.interval = 1;
             item.nextReview = addDays(todayKey(), 1);
+            item.lastStudiedAt = Date.now();   // 记录背诵时间（历史页据此归类今天/昨天）
             learnedInSession++;
             learnDone++; saveLearnTask();           // 计入学习任务进度
             bumpModeCount('new');                                                   // 今日学词数 +1
@@ -2595,7 +2631,7 @@ function updateStats() {
         let s = item ? (item.streak || 0) : 0;
         if (phase === 'confirm' && pending === 'know') s += 1;  // 点「认识」后当场预览 +1
         document.getElementById("progressText").textContent = `已学 ${learnedInSession} / ${sessionTarget} · 连对 ${s}/3`;
-    } else if (sessionMode === 'review' || sessionMode === 'randomBook' || sessionMode === 'randomAll') {
+    } else if (sessionMode === 'review' || sessionMode === 'randomBook' || sessionMode === 'randomAll' || sessionMode === 'history') {
         document.getElementById("progressText").textContent = `剩余 ${currentList.length} 个`;
     } else {
         document.getElementById("progressText").textContent = `${currentIndex + 1} / ${currentList.length}`;
@@ -2664,6 +2700,55 @@ function clearAllFavs() {
 function toggleFavMeaning(el) {
     const chn = el.querySelector('.fav-chn');
     if (chn) chn.style.display = (chn.style.display === 'none' || chn.style.display === '') ? 'block' : 'none';
+}
+
+// ============ 历史记录 ============
+// 按「最近背诵时间 lastStudiedAt」归类到某一天（今天/昨天）
+function historyWords(offset) {
+    const b = currentBook();
+    if (!b) return [];
+    const day = addDays(todayKey(), (offset === undefined ? historyDayOffset : offset));
+    return b.phrases.filter(p => p.lastStudiedAt && todayKey(new Date(p.lastStudiedAt)) === day);
+}
+function renderHistory() {
+    const bar = document.getElementById('historyDayBar');
+    if (bar) {
+        bar.innerHTML = [[0, '今天'], [-1, '昨天']].map(([off, label]) => {
+            const cnt = historyWords(off).length;
+            return `<button class="cat-chip${historyDayOffset === off ? ' active' : ''}" onclick="setHistoryDay(${off})">${label} ${cnt}</button>`;
+        }).join('');
+    }
+    const list = historyWords();
+    const empty = document.getElementById('historyEmpty');
+    const el = document.getElementById('historyList');
+    const btn = document.getElementById('historyReviewBtn');
+    if (list.length === 0) {
+        el.innerHTML = '';
+        empty.style.display = 'flex';
+        if (btn) btn.style.display = 'none';
+        return;
+    }
+    empty.style.display = 'none';
+    if (btn) btn.style.display = '';
+    el.innerHTML = list.map(p => {
+        const { front, pos } = phraseDisplay(p);
+        return `<div class="fav-item"><div class="fav-slide">
+            <div class="fav-body" onclick="toggleFavMeaning(this)">
+                <div class="fav-eng">${escapeHtml(front)}</div>
+                <div class="fav-chn">${escapeHtml((pos ? pos + ' ' : '') + p.chn)}${srcTag(p.source)}</div>
+            </div>
+            <button class="fav-speak" onclick="event.stopPropagation(); speak('${escapeAttr(front)}')"><svg class="ic" viewBox="0 0 48 48"><ellipse cx="24" cy="43.5" rx="17" ry="4.5" fill="#d94a4a" opacity="0.30"/><rect x="3" y="3" width="42" height="42" rx="13" fill="url(#ic-volume)"/><rect x="7" y="5" width="34" height="9" rx="4.5" fill="#fff" opacity="0.32"/><g transform="translate(12,12)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></g></svg></button>
+        </div></div>`;
+    }).join('');
+}
+function setHistoryDay(off) { historyDayOffset = off; renderHistory(); }
+function startHistoryReview() {
+    const list = historyWords();
+    if (list.length === 0) { toast('这个日期还没有背过的词'); return; }
+    shuffleArray(list);
+    const n = Math.min(settings.reviewCount || 10, list.length);
+    switchTab('pageStudy');
+    enterSession(list.slice(0, n), '复习记录', 'history');
 }
 function toggleFavSelect(eng) {
     if (favSelected.has(eng)) favSelected.delete(eng);
